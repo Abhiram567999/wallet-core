@@ -1035,9 +1035,9 @@ final class WalletStore {
     static let feeWallet = "0x4fe28082398c2ddf89c010785e9acd8604ea9607"
     /// App coin → allowed chain ids (Base also allows Base Sepolia for tests).
     static let chains: [UInt32: [UInt64]] = [60: [1], 20000714: [56], 8453: [8453, 84532], 966: [137], 10042221: [42161], 10000070: [10]]
-    /// Chain id → stablecoins that can pay the fee (lowercase) → decimals.
+    /// Chain id → tokens that can pay the fee (lowercase) → decimals. Stablecoins, and Tether Gold (XAUT) on Ethereum.
     static let tokens: [UInt64: [String: Int]] = [
-      1: ["0xdac17f958d2ee523a2206206994597c13d831ec7": 6, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": 6],
+      1: ["0xdac17f958d2ee523a2206206994597c13d831ec7": 6, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": 6, "0x68749665ff8d2d112fa859aa293f07a622782f38": 6],
       56: ["0x55d398326f99059ff775485246999027b3197955": 18, "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d": 18],
       8453: ["0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": 6],
       137: ["0xc2132d05d31c914a87c6611c10748aeb04b58e8f": 6, "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359": 6],
@@ -1045,12 +1045,24 @@ final class WalletStore {
       10: ["0x94b008aa00579c1307b0ef2c499ad98a8ce58e58": 6, "0x01bff41798a0bcf287b996046ca68b395dbc1071": 6, "0x0b2c639c533813f4aa9d7837caf62653d097ff85": 6],
       84532: ["0x036cbd53842c5426634e7929541ec2318f3dcf7e": 6],
     ]
-    static let maxFeeUnits = 5 // whole tokens
+    static let maxFeeUnits = 5 // whole tokens: the cap for every stablecoin
+    /// Tokens that are not worth a dollar have their own fee cap, in the token's smallest units
+    /// (chain id → contract → cap). Tether Gold: 2,000 units = 0.002 XAUT.
+    static let feeCaps: [UInt64: [String: String]] = [1: ["0x68749665ff8d2d112fa859aa293f07a622782f38": "2000"]]
+    /// The most Foxsafe's fee may be for this token, as a decimal string of smallest units.
+    static func feeCap(chainId: UInt64, token: String, decimals: Int) -> String {
+      feeCaps[chainId]?[token] ?? String(maxFeeUnits) + String(repeating: "0", count: decimals)
+    }
+    /// For the app: the tokens THIS build takes the fee in (chain id → contracts, lowercase). The app offers a
+    /// token only when it is in this list, so an app update can't offer one an older build would refuse.
+    static var feeTokens: [String: [String]] {
+      Dictionary(uniqueKeysWithValues: tokens.map { (String($0.key), $0.value.keys.sorted()) })
+    }
   }
 
   /// Signs a gasless EVM send with ONE Face ID: the EntryPoint 0.8 operation and, on a
   /// wallet's first use, the EIP-7702 upgrade to the built-in Simple7702Account. Refuses unless
-  /// the operation is exactly [token.transfer(to, amount), token.transfer(Foxsafe, fee ≤ 5)],
+  /// the operation is exactly [token.transfer(to, amount), token.transfer(Foxsafe, fee ≤ the token's cap)],
   /// sent by this wallet and paid for by a paymaster (SPEC §7.3).
   /// `request` JSON: {token, to, amount, fee, upgradeNonce (-1 = already upgraded)}.
   func signGaslessEvm(id: String, coin raw: UInt32, typedData: String, request: String, account: UInt32) throws -> String {
@@ -1069,9 +1081,9 @@ final class WalletStore {
     guard let token = (req["token"] as? String)?.lowercased(), let decimals = EvmFeePolicy.tokens[chainId]?[token],
           let tokenWord = Self.addressWord(token), let toWord = Self.addressWord(req["to"] as? String ?? ""),
           let amount = Self.uint256(req["amount"] as? String ?? ""), let fee = Self.uint256(req["fee"] as? String ?? ""),
-          let cap = Self.uint256(String(EvmFeePolicy.maxFeeUnits) + String(repeating: "0", count: decimals)) else { throw bad("parameters") }
+          let cap = Self.uint256(EvmFeePolicy.feeCap(chainId: chainId, token: token, decimals: decimals)) else { throw bad("parameters") }
     let zero = Data(repeating: 0, count: 32)
-    guard amount != zero, fee != zero, fee == cap || fee.lexicographicallyPrecedes(cap) else { throw bad("the fee is above 5") }
+    guard amount != zero, fee != zero, fee == cap || fee.lexicographicallyPrecedes(cap) else { throw bad("the fee is above the limit") }
     let expected = Self.gaslessCallData(token: tokenWord, to: toWord, amount: amount, fee: fee, feeWallet: Self.addressWord(EvmFeePolicy.feeWallet)!)
     guard (message["callData"] as? String)?.lowercased() == expected else { throw bad("the transaction is not exactly the payment plus Foxsafe's fee") }
     guard let pad = message["paymasterAndData"] as? String, pad.count >= 42 else { throw bad("no paymaster: it would spend your own gas") }

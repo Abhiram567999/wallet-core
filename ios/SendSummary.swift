@@ -23,7 +23,7 @@ struct SendSummary {
   static let knownTokens: [String: [String: (String, Int)]] = [
     "tron": ["TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t": ("USDT", 6), "TEkxiTehnzSmSe2XqrBj4w32RUN966rdz8": ("USDC", 6)],
     "solana": ["Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB": ("USDT", 6), "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v": ("USDC", 6)],
-    "evm:1": ["0xdac17f958d2ee523a2206206994597c13d831ec7": ("USDT", 6), "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": ("USDC", 6)],
+    "evm:1": ["0xdac17f958d2ee523a2206206994597c13d831ec7": ("USDT", 6), "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": ("USDC", 6), "0x68749665ff8d2d112fa859aa293f07a622782f38": ("XAUT", 6)],
     "evm:56": ["0x55d398326f99059ff775485246999027b3197955": ("USDT", 18), "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d": ("USDC", 18)],
     "evm:8453": ["0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": ("USDC", 6)],
     "evm:137": ["0xc2132d05d31c914a87c6611c10748aeb04b58e8f": ("USDT", 6), "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359": ("USDC", 6)],

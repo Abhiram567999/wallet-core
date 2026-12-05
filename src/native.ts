@@ -108,11 +108,13 @@ export interface NativeWalletCore {
   /**
    * Gasless EVM send with ONE Face ID: signs the EntryPoint 0.8 operation (EIP-712 JSON) and, when
    * `request.upgradeNonce` ≥ 0, the EIP-7702 upgrade to the built-in Simple7702Account. Native code
-   * refuses unless the operation is exactly [transfer(to, amount), transfer(Foxsafe, fee ≤ 5)] of an
-   * allowed stablecoin from this wallet, paid by a paymaster. Returns JSON {signature, authorization?}.
+   * refuses unless the operation is exactly [transfer(to, amount), transfer(Foxsafe, fee ≤ the token's cap)] of an
+   * allowed token from this wallet, paid by a paymaster (stablecoins: 5; Tether Gold on Ethereum: 0.002 XAUT). Returns JSON {signature, authorization?}.
    * Builds from 2026-10-24 on.
    */
   signGaslessEvm?(id: string, coin: CoinType, typedData: string, request: string, account?: number): Promise<string>;
+  /** The tokens this build takes an EVM network fee in: chain id → contracts (lowercase). Compiled into native code. Builds with Tether Gold as a fee token on. */
+  gaslessEvmFeeTokens?(): Record<string, string[]>;
   /** Safe owner signature for one EIP-712 SafeTx, with Foxsafe's compiled-in Safe rule (SPEC §7.7). */
   signSafe?(id: string, coin: CoinType, typedData: string, request: string, account?: number): Promise<string>;
   /** Foxsafe's Polymarket builder code compiled into this build ('' = none yet). Polymarket builds on (SPEC §7.11). */
@@ -270,6 +272,19 @@ export interface GaslessEvmSignature {
 
 /** True when this build can sign gasless EVM sends (native fee rule included). */
 export const canSignGaslessEvm = () => typeof native?.signGaslessEvm === 'function';
+/**
+ * True when THIS build's native fee rule takes the fee in `token` on `chainId`. Use it for any token added
+ * after the first gasless builds (Tether Gold): older builds can sign gasless sends but refuse that token,
+ * so `canSignGaslessEvm()` alone must never switch it on. False on builds without the list.
+ */
+export const canPayEvmFeeIn = (chainId: number, token: string): boolean => {
+  if (typeof native?.gaslessEvmFeeTokens !== 'function') return false;
+  try {
+    return !!native.gaslessEvmFeeTokens()[String(chainId)]?.includes(token.toLowerCase());
+  } catch {
+    return false;
+  }
+};
 /** This build lets one Face ID also sign up to two TRX energy payments (≤ 0.5 TRX each) in a gasless batch. */
 export const canSignTronEnergyPayments = () => typeof native?.signsTronEnergyPayments === 'function';
 

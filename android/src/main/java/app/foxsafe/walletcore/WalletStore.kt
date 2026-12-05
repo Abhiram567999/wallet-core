@@ -965,14 +965,14 @@ class WalletStore(context: Context) {
   // MARK: EVM gasless (EIP-7702 + EntryPoint 0.8)
 
   /** Foxsafe's EVM fee rule, compiled in on purpose: an app update can't change it. */
-  private object EvmFeePolicy {
+  object EvmFeePolicy {
     const val ENTRY_POINT = "0x4337084d9e255ff0702461cf8895ce9e3b5ff108"
     /** The only contract a wallet may be upgraded to (eth-infinitism Simple7702Account, audited). */
     const val DELEGATE = "0xe6Cae83BdE06E4c305530e199D7217f42808555B"
     const val FEE_WALLET = "0x4fe28082398c2ddf89c010785e9acd8604ea9607"
     val CHAINS: Map<Int, List<Long>> = mapOf(60 to listOf(1L), 20000714 to listOf(56L), 8453 to listOf(8453L, 84532L), 966 to listOf(137L), 10042221 to listOf(42161L), 10000070 to listOf(10L))
     val TOKENS: Map<Long, Map<String, Int>> = mapOf(
-      1L to mapOf("0xdac17f958d2ee523a2206206994597c13d831ec7" to 6, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" to 6),
+      1L to mapOf("0xdac17f958d2ee523a2206206994597c13d831ec7" to 6, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" to 6, "0x68749665ff8d2d112fa859aa293f07a622782f38" to 6),
       56L to mapOf("0x55d398326f99059ff775485246999027b3197955" to 18, "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d" to 18),
       8453L to mapOf("0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" to 6),
       137L to mapOf("0xc2132d05d31c914a87c6611c10748aeb04b58e8f" to 6, "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359" to 6),
@@ -980,13 +980,27 @@ class WalletStore(context: Context) {
       10L to mapOf("0x94b008aa00579c1307b0ef2c499ad98a8ce58e58" to 6, "0x01bff41798a0bcf287b996046ca68b395dbc1071" to 6, "0x0b2c639c533813f4aa9d7837caf62653d097ff85" to 6),
       84532L to mapOf("0x036cbd53842c5426634e7929541ec2318f3dcf7e" to 6),
     )
+    /** Whole tokens: the cap for every stablecoin. */
     const val MAX_FEE_UNITS = 5
+    /**
+     * Tokens that are not worth a dollar have their own fee cap, in the token's smallest units
+     * (chain id → contract → cap). Tether Gold: 2,000 units = 0.002 XAUT.
+     */
+    val FEE_CAPS: Map<Long, Map<String, String>> = mapOf(1L to mapOf("0x68749665ff8d2d112fa859aa293f07a622782f38" to "2000"))
+    /** The most Foxsafe's fee may be for this token, in smallest units. */
+    fun feeCap(chainId: Long, token: String, decimals: Int): BigInteger =
+      FEE_CAPS[chainId]?.get(token)?.toBigInteger() ?: BigInteger.valueOf(MAX_FEE_UNITS.toLong()).multiply(BigInteger.TEN.pow(decimals))
+    /**
+     * For the app: the tokens THIS build takes the fee in (chain id → contracts, lowercase). The app offers a
+     * token only when it is in this list, so an app update can't offer one an older build would refuse.
+     */
+    val feeTokens: Map<String, List<String>> get() = TOKENS.entries.associate { it.key.toString() to it.value.keys.sorted() }
   }
 
   /**
    * Signs a gasless EVM send with ONE prompt: the EntryPoint 0.8 operation and, on first use, the
    * EIP-7702 upgrade to the built-in Simple7702Account. Refuses unless the operation is exactly
-   * [token.transfer(to, amount), token.transfer(Foxsafe, fee ≤ 5)], sent by this wallet and paid for
+   * [token.transfer(to, amount), token.transfer(Foxsafe, fee ≤ the token's cap)], sent by this wallet and paid for
    * by a paymaster (SPEC §7.3). [request] JSON: {token, to, amount, fee, upgradeNonce (-1 = upgraded)}.
    */
   fun signGaslessEvm(id: String, coinValue: Int, typedData: String, request: String, account: Int, activity: FragmentActivity?): String = synchronized(lock) {
@@ -1006,8 +1020,8 @@ class WalletStore(context: Context) {
     val decimals = EvmFeePolicy.TOKENS[chainId]?.get(token) ?: throw bad("this token can't pay the fee")
     val amount = req.optString("amount").toBigIntegerOrNull() ?: throw bad("amount")
     val fee = req.optString("fee").toBigIntegerOrNull() ?: throw bad("fee")
-    val cap = BigInteger.valueOf(EvmFeePolicy.MAX_FEE_UNITS.toLong()).multiply(BigInteger.TEN.pow(decimals))
-    if (amount.signum() <= 0 || amount.bitLength() > 256 || fee.signum() <= 0 || fee > cap) throw bad("the fee is above 5")
+    val cap = EvmFeePolicy.feeCap(chainId, token, decimals)
+    if (amount.signum() <= 0 || amount.bitLength() > 256 || fee.signum() <= 0 || fee > cap) throw bad("the fee is above the limit")
     val expected = gaslessCallData(addressWord(token), addressWord(req.optString("to")), word(amount), word(fee), addressWord(EvmFeePolicy.FEE_WALLET))
     if (message.optString("callData").lowercase() != expected) throw bad("the transaction is not exactly the payment plus Foxsafe's fee")
     if (message.optString("paymasterAndData").length < 42) throw bad("no paymaster: it would spend your own gas")

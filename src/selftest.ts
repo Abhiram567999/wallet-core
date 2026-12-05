@@ -8,7 +8,7 @@ import { agentProofText } from './agentProof.ts';
 import { XMTP_IDENTITY_REFUSED } from './xmtpIdentityTexts.ts';
 import { open } from './envelope.ts';
 import { ed25519 } from '@noble/curves/ed25519.js';
-import { canBackupWithPassword, canSaveBackupFile, canSignAgentProof, signAgentProof, canSignDapp, canSignGaslessEvm, canSignTronEnergyPayments, canSignVaultRound, signVaultRound, vaultAddress, canSignGaslessSolana, canSignSafe, canSignPolymarket, polymarketBuilderCode, signPolymarket, canSignTronMultisig, signDappEvm, signDappMessage, signDappSolana, signDappTron, signDappTypedData, signGaslessEvm, signGaslessSolana, signSafe, signTronMultisig, signTransactions, WalletCore, type DappSignRequest, type GaslessEvmRequest, type GaslessSolanaRequest, type PolymarketSignRequest, type SafeSignRequest } from './native.ts';
+import { canBackupWithPassword, canSaveBackupFile, canSignAgentProof, signAgentProof, canSignDapp, canSignGaslessEvm, canPayEvmFeeIn, canSignTronEnergyPayments, canSignVaultRound, signVaultRound, vaultAddress, canSignGaslessSolana, canSignSafe, canSignPolymarket, polymarketBuilderCode, signPolymarket, canSignTronMultisig, signDappEvm, signDappMessage, signDappSolana, signDappTron, signDappTypedData, signGaslessEvm, signGaslessSolana, signSafe, signTronMultisig, signTransactions, WalletCore, type DappSignRequest, type GaslessEvmRequest, type GaslessSolanaRequest, type PolymarketSignRequest, type SafeSignRequest } from './native.ts';
 import { associatedTokenAddress, base58Decode } from './solana.ts';
 import { gaslessSolanaMessage } from './solanaGasless.ts';
 import { bitcoinOutput, evmDappInput, tronOutput, tronTransferInput } from './tx.ts';
@@ -319,6 +319,40 @@ export async function runSelfTest(v: Vectors, log: (r: CheckResult) => void = ()
     await refused(swap((t) => (t.message.sender = '0x000000000000000000000000000000000000bEEF')), g.request, 'an operation from another wallet');
     void td;
     return 'signatures equal viem; 7 tampered versions refused';
+  });
+
+  await check('gasless EVM, Tether Gold as the fee token: signs at its own cap, refuses one unit over', async () => {
+    const XAUT = '0x68749665ff8d2d112fa859aa293f07a622782f38';
+    if (!canSignGaslessEvm()) return 'this build has no gasless EVM signing';
+    if (!canPayEvmFeeIn(1, XAUT)) return 'this build does not take the fee in Tether Gold (the list is missing or has no XAUT)';
+    expect(canPayEvmFeeIn(1, '0xdac17f958d2ee523a2206206994597c13d831ec7'), 'USDT on Ethereum is missing from the compiled list');
+    expect(!canPayEvmFeeIn(56, XAUT), 'Tether Gold is listed on BNB Chain');
+    // The BNB Chain vector, rewritten for Ethereum and Tether Gold: same sender, same shape.
+    const g = v.gaslessEvm;
+    const word = (n: bigint) => n.toString(16).padStart(64, '0');
+    const oldToken = g.request.token.slice(2).toLowerCase();
+    const oldFee = word(BigInt(g.request.fee));
+    const oldAmount = word(BigInt(g.request.amount));
+    const make = (fee: bigint, o: { secondTokenOnly?: boolean } = {}) => {
+      const t = JSON.parse(g.typedData);
+      t.domain.chainId = 1;
+      let cd: string = t.message.callData.toLowerCase();
+      expect(cd.split(oldToken).length === 3 && cd.split(oldFee).length === 2 && cd.split(oldAmount).length === 2, 'the vector no longer has the expected shape');
+      const first = cd.indexOf(oldToken);
+      cd = o.secondTokenOnly ? cd.slice(0, first + 40) + cd.slice(first + 40).replace(oldToken, XAUT.slice(2)) : cd.split(oldToken).join(XAUT.slice(2));
+      t.message.callData = cd.replace(oldFee, word(fee)).replace(oldAmount, word(40_000n));
+      return { typedData: JSON.stringify(t), request: { ...g.request, token: XAUT, amount: '40000', fee: fee.toString() } };
+    };
+    const signs = async (c: { typedData: string; request: GaslessEvmRequest }) => signGaslessEvm(importedId, 60, c.typedData, c.request).then((o) => o.signature.length === 132, () => false);
+    expect(await signs(make(2000n)), 'a fee of exactly 0.002 XAUT (the cap) was refused');
+    expect(await signs(make(1n)), 'a fee of one unit was refused');
+    expect(!(await signs(make(2001n))), 'a fee one unit above the cap was signed');
+    expect(!(await signs(make(5_000_000n))), 'a fee of 5 whole XAUT (the stablecoin cap) was signed');
+    expect(!(await signs(make(2000n, { secondTokenOnly: true }))), 'a payment in one token with the fee in Tether Gold was signed');
+    const bsc = JSON.parse(make(2000n).typedData);
+    bsc.domain.chainId = 56;
+    expect(!(await signGaslessEvm(importedId, 20000714, JSON.stringify(bsc), make(2000n).request).then(() => true, () => false)), 'Tether Gold was accepted as a fee token on BNB Chain');
+    return 'at the cap and at one unit: signed; one unit over, 5 whole XAUT, mixed tokens, wrong network: refused';
   });
 
   await check('Safe: owner signatures equal viem; tampered Safe transactions are refused', async () => {

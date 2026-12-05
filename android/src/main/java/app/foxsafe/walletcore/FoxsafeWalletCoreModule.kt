@@ -166,6 +166,8 @@ class FoxsafeWalletCoreModule : Module() {
     AsyncFunction("signNetwork") { id: String, coin: Int, input: String, account: Int? ->
       call { store.signNetwork(id, coin, input, account ?: 0, activity) }
     }
+    // The tokens this build takes an EVM network fee in (chain id → contracts). Compiled, read-only.
+    Function("gaslessEvmFeeTokens") { WalletStore.EvmFeePolicy.feeTokens }
     AsyncFunction("signGaslessEvm") { id: String, coin: Int, typedData: String, request: String, account: Int? ->
       call { store.signGaslessEvm(id, coin, typedData, request, account ?: 0, activity) }
     }
