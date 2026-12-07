@@ -984,9 +984,9 @@ class WalletStore(context: Context) {
     const val MAX_FEE_UNITS = 5
     /**
      * Tokens that are not worth a dollar have their own fee cap, in the token's smallest units
-     * (chain id → contract → cap). Tether Gold: 2,000 units = 0.002 XAUT.
+     * (chain id → contract → cap). Tether Gold: 1,500 units = 0.0015 XAUT (founder, 7 Dec 2026).
      */
-    val FEE_CAPS: Map<Long, Map<String, String>> = mapOf(1L to mapOf("0x68749665ff8d2d112fa859aa293f07a622782f38" to "2000"))
+    val FEE_CAPS: Map<Long, Map<String, String>> = mapOf(1L to mapOf("0x68749665ff8d2d112fa859aa293f07a622782f38" to "1500"))
     /** The most Foxsafe's fee may be for this token, in smallest units. */
     fun feeCap(chainId: Long, token: String, decimals: Int): BigInteger =
       FEE_CAPS[chainId]?.get(token)?.toBigInteger() ?: BigInteger.valueOf(MAX_FEE_UNITS.toLong()).multiply(BigInteger.TEN.pow(decimals))

@@ -344,14 +344,15 @@ export async function runSelfTest(v: Vectors, log: (r: CheckResult) => void = ()
       return { typedData: JSON.stringify(t), request: { ...g.request, token: XAUT, amount: '40000', fee: fee.toString() } };
     };
     const signs = async (c: { typedData: string; request: GaslessEvmRequest }) => signGaslessEvm(importedId, 60, c.typedData, c.request).then((o) => o.signature.length === 132, () => false);
-    expect(await signs(make(2000n)), 'a fee of exactly 0.002 XAUT (the cap) was refused');
+    expect(await signs(make(1500n)), 'a fee of exactly 0.0015 XAUT (the cap) was refused');
     expect(await signs(make(1n)), 'a fee of one unit was refused');
-    expect(!(await signs(make(2001n))), 'a fee one unit above the cap was signed');
+    expect(!(await signs(make(1501n))), 'a fee one unit above the cap was signed');
+    expect(!(await signs(make(2000n))), 'a fee of 0.002 XAUT (above the cap) was signed');
     expect(!(await signs(make(5_000_000n))), 'a fee of 5 whole XAUT (the stablecoin cap) was signed');
-    expect(!(await signs(make(2000n, { secondTokenOnly: true }))), 'a payment in one token with the fee in Tether Gold was signed');
-    const bsc = JSON.parse(make(2000n).typedData);
+    expect(!(await signs(make(1500n, { secondTokenOnly: true }))), 'a payment in one token with the fee in Tether Gold was signed');
+    const bsc = JSON.parse(make(1500n).typedData);
     bsc.domain.chainId = 56;
-    expect(!(await signGaslessEvm(importedId, 20000714, JSON.stringify(bsc), make(2000n).request).then(() => true, () => false)), 'Tether Gold was accepted as a fee token on BNB Chain');
+    expect(!(await signGaslessEvm(importedId, 20000714, JSON.stringify(bsc), make(1500n).request).then(() => true, () => false)), 'Tether Gold was accepted as a fee token on BNB Chain');
     return 'at the cap and at one unit: signed; one unit over, 5 whole XAUT, mixed tokens, wrong network: refused';
   });
 

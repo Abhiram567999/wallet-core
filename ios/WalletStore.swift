@@ -1047,8 +1047,8 @@ final class WalletStore {
     ]
     static let maxFeeUnits = 5 // whole tokens: the cap for every stablecoin
     /// Tokens that are not worth a dollar have their own fee cap, in the token's smallest units
-    /// (chain id → contract → cap). Tether Gold: 2,000 units = 0.002 XAUT.
-    static let feeCaps: [UInt64: [String: String]] = [1: ["0x68749665ff8d2d112fa859aa293f07a622782f38": "2000"]]
+    /// (chain id → contract → cap). Tether Gold: 1,500 units = 0.0015 XAUT (founder, 7 Dec 2026).
+    static let feeCaps: [UInt64: [String: String]] = [1: ["0x68749665ff8d2d112fa859aa293f07a622782f38": "1500"]]
     /// The most Foxsafe's fee may be for this token, as a decimal string of smallest units.
     static func feeCap(chainId: UInt64, token: String, decimals: Int) -> String {
       feeCaps[chainId]?[token] ?? String(maxFeeUnits) + String(repeating: "0", count: decimals)

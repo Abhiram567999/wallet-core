@@ -109,7 +109,7 @@ export interface NativeWalletCore {
    * Gasless EVM send with ONE Face ID: signs the EntryPoint 0.8 operation (EIP-712 JSON) and, when
    * `request.upgradeNonce` ≥ 0, the EIP-7702 upgrade to the built-in Simple7702Account. Native code
    * refuses unless the operation is exactly [transfer(to, amount), transfer(Foxsafe, fee ≤ the token's cap)] of an
-   * allowed token from this wallet, paid by a paymaster (stablecoins: 5; Tether Gold on Ethereum: 0.002 XAUT). Returns JSON {signature, authorization?}.
+   * allowed token from this wallet, paid by a paymaster (stablecoins: 5; Tether Gold on Ethereum: 0.0015 XAUT). Returns JSON {signature, authorization?}.
    * Builds from 2026-10-24 on.
    */
   signGaslessEvm?(id: string, coin: CoinType, typedData: string, request: string, account?: number): Promise<string>;
