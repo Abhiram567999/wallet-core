@@ -2185,6 +2185,79 @@ final class WalletStore {
     }
   }
 
+  // MARK: PAX Gold on Solana (the rule itself is in GoldSwap.swift)
+
+  /// The owner's token account for a mint, under the mint's own token program (PAX Gold is a Token-2022 mint).
+  static func goldSwapAccount(_ owner: String, _ mint: String) -> String? {
+    guard let a = SolanaAddress(string: owner) else { return nil }
+    return mint == GoldSwap.paxg ? a.token2022Address(tokenMintAddress: mint) : a.defaultTokenAddress(tokenMintAddress: mint)
+  }
+
+  /// The rule's verdict on a message, WITHOUT a screen, Face ID or any key: the same `GoldSwap.check` the signing
+  /// call runs. The app uses it before Review ("would this phone sign it?") so it carries no copy of the rule;
+  /// the self-test runs the shared test vectors through it. Returns JSON {ok, why?} plus what the bytes say.
+  static func goldSwapCheck(messageBase64: String, request: String) -> String {
+    var out: [String: Any] = ["ok": false]
+    if let message = Data(base64Encoded: messageBase64), let req = (try? JSONSerialization.jsonObject(with: Data(request.utf8))) as? [String: Any] {
+      let str = { (k: String) in req[k] as? String ?? "" }
+      do {
+        let c = try GoldSwap.check([UInt8](message), direction: str("direction"), stable: str("stable"), balanceBefore: str("balanceBefore"), ata: goldSwapAccount)
+        out = ["ok": true, "direction": c.buy ? "buy" : "sell", "first": c.first, "stable": c.stable == GoldSwap.usdc ? "USDC" : "USDT", "user": c.user,
+               "amount": String(c.amount), "minimum": String(c.minimum), "fee": String(c.fee), "level": c.level]
+      } catch let r as GoldSwap.Refused { out["why"] = r.why } catch { out["why"] = "unreadable" }
+    } else { out["why"] = "unreadable" }
+    return String(data: (try? JSONSerialization.data(withJSONObject: out)) ?? Data("{\"ok\":false}".utf8), encoding: .utf8)!
+  }
+
+  /// Signs ONE swap between USDC or USDT and PAX Gold with ONE Face ID. `messageBase64` is the v0 message the app
+  /// built from Jupiter's answer, with the two placeholders where the one-time helper key and its account go.
+  /// Order of work: check every byte (GoldSwap.check) → the secure screen, drawn from those bytes → Face ID →
+  /// make the helper key from the system's random source → write it and its account over the placeholders →
+  /// sign with this account's key and with the helper key → the helper key is destroyed. No call returns the
+  /// helper key before signing, and its secret never leaves this function.
+  /// `request` JSON (advisory): {direction: "buy"|"sell", stable: "USDC"|"USDT", balanceBefore, hint}.
+  /// Returns JSON {message (base64, final), userSignature, helperSignature, helperKey} (base58).
+  func signGoldSwapSolana(id: String, messageBase64: String, request: String, account: UInt32) throws -> String {
+    lock.lock(); defer { lock.unlock() }
+    let bad = { (why: String) in WalletError.invalid("gold swap refused: \(why)") }
+    guard let message = Data(base64Encoded: messageBase64),
+          let req = (try? JSONSerialization.jsonObject(with: Data(request.utf8))) as? [String: Any] else { throw bad("unreadable") }
+    let str = { (k: String) in req[k] as? String ?? "" }
+    let ata = Self.goldSwapAccount
+    guard GoldSwap.entriesHashNow() == GoldSwap.entriesHash else { throw bad("the compiled address list is damaged") }
+    let checked: GoldSwap.Checked
+    do {
+      checked = try GoldSwap.check([UInt8](message), direction: str("direction"), stable: str("stable"), balanceBefore: str("balanceBefore"), ata: ata)
+    } catch let r as GoldSwap.Refused { throw bad(r.why) }
+    // For this account: first against the public address stored with the wallet (no secret needed), so a message
+    // for another wallet is refused before any screen; then again against the key itself, after Face ID.
+    guard try load(id).addresses[String(account)]?["501"] == checked.user else { throw bad("not this account") }
+    for var screen in GoldSwap.screens(checked, lang: Self.sendHint(str("hint")).lang) {
+      screen.markHex = Self.sendHintColour(str("hint"))
+      guard try SecureSendScreen.confirm(screen) else { throw WalletError.invalid("send cancelled") }
+    }
+    return try withSecrets([id], reason: checked.buy ? "Confirm buying gold" : "Confirm selling gold") { records in
+      let key = try Self.privateKey(records[0], coin: .solana, account: account)
+      guard CoinType.solana.deriveAddress(privateKey: key) == checked.user else { throw bad("not this account") }
+      // The one-time helper key: random, used for these two signatures only, wiped when `helper` is released
+      // (the library zeroes a PrivateKey's bytes when it is freed), on every way out of this block.
+      let helper = PrivateKey()
+      let helperKey = helper.getPublicKeyEd25519().data
+      let helperAddress = Base58.encodeNoCheck(data: helperKey)
+      guard helperKey.count == 32, ![checked.user, checked.feePayer, GoldSwap.feeWallet].contains(helperAddress),
+            let helperAccount = ata(helperAddress, checked.payMint).flatMap({ Base58.decodeNoCheck(string: $0) }), helperAccount.count == 32 else { throw bad("helper account") }
+      var final = [UInt8](message)
+      final.replaceSubrange(checked.keyOffset..<(checked.keyOffset + 32), with: [UInt8](helperKey))
+      final.replaceSubrange(checked.accountOffset..<(checked.accountOffset + 32), with: [UInt8](helperAccount))
+      let signed = Data(final)
+      guard let userSignature = key.sign(digest: signed, curve: .ed25519), userSignature.count == 64,
+            let helperSignature = helper.sign(digest: signed, curve: .ed25519), helperSignature.count == 64 else { throw WalletError.crypto("signing failed") }
+      let out: [String: Any] = ["message": signed.base64EncodedString(), "userSignature": Base58.encodeNoCheck(data: userSignature),
+                                "helperSignature": Base58.encodeNoCheck(data: helperSignature), "helperKey": helperAddress]
+      return String(data: try JSONSerialization.data(withJSONObject: out), encoding: .utf8)!
+    }
+  }
+
   /// Byte-for-byte twin of server/src/gasless/solana/message.ts (legacy message, fixed account order).
   static func gaslessSolanaMessage(feePayer: String, user: String, mint: String, decimals: UInt8, userAta: String, destination: String,
                                    recipientOwner: String?, feeAta: String, createFeeAccount: Bool, amount: UInt64, fee: UInt64,

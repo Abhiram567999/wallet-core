@@ -226,6 +226,21 @@ public class FoxsafeWalletCoreModule: Module {
     AsyncFunction("signGaslessSolana") { (id: String, message: String, request: String, account: Int?) in
       try run { try self.store.signGaslessSolana(id: id, messageBase64: message, request: request, account: try idx(account)) }
     }
+
+    // PAX Gold on Solana: one fully checked swap, one Face ID (GoldSwap.swift).
+    AsyncFunction("signGoldSwapSolana") { (id: String, message: String, request: String, account: Int?) in
+      try run { try self.store.signGoldSwapSolana(id: id, messageBase64: message, request: request, account: try idx(account)) }
+    }
+    // The rule's verdict on a message, with no screen, no Face ID and no key (the app's pre-check; the self-test).
+    Function("goldSwapCheck") { (message: String, request: String) -> String in
+      WalletStore.goldSwapCheck(messageBase64: message, request: request)
+    }
+    // The compiled gold rule, for the app's gate and its own pre-check: which table, which limits, which price.
+    Function("goldSwapRule") { () -> [String: Any] in
+      ["version": 1, "table": GoldSwap.foxTable, "tableHash": GoldSwap.entriesHash, "tableHashNow": GoldSwap.entriesHashNow(),
+       "builtPrice": Int(GoldSwap.builtPrice), "hardCeiling": Int(GoldSwap.hardCeiling), "buyMax": String(GoldSwap.labsBuyMax), "saleMax": String(GoldSwap.saleMax),
+       "slippageMax": Int(GoldSwap.slippageMax), "placeholderKey": GoldSwap.placeholderKey, "placeholderAccount": GoldSwap.placeholderAccount]
+    }
     AsyncFunction("signMessage") { (id: String, coin: Int, message: String, account: Int?) in
       try run { try self.store.signMessage(id: id, coin: try u32(coin), message: message, typed: false, account: try idx(account)) }
     }

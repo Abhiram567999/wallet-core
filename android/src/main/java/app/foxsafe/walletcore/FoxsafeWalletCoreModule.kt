@@ -174,6 +174,21 @@ class FoxsafeWalletCoreModule : Module() {
     AsyncFunction("signGaslessSolana") { id: String, message: String, request: String, account: Int? ->
       call { store.signGaslessSolana(id, message, request, account ?: 0, activity) }
     }
+
+    // PAX Gold on Solana: one fully checked swap, one unlock (GoldSwap.kt).
+    AsyncFunction("signGoldSwapSolana") { id: String, message: String, request: String, account: Int? ->
+      call { store.signGoldSwapSolana(id, message, request, account ?: 0, activity) }
+    }
+    // The rule's verdict on a message, with no screen, no unlock and no key (the app's pre-check; the self-test).
+    Function("goldSwapCheck") { message: String, request: String -> store.goldSwapCheck(message, request) }
+    // The compiled gold rule, for the app's gate: which table, which limits, which price.
+    Function("goldSwapRule") {
+      mapOf(
+        "version" to 1, "table" to GoldSwap.FOX_TABLE, "tableHash" to GoldSwap.ENTRIES_HASH, "tableHashNow" to GoldSwap.entriesHashNow(),
+        "builtPrice" to GoldSwap.BUILT_PRICE.toInt(), "hardCeiling" to GoldSwap.HARD_CEILING.toInt(), "buyMax" to GoldSwap.LABS_BUY_MAX.toString(), "saleMax" to GoldSwap.SALE_MAX.toString(),
+        "slippageMax" to GoldSwap.SLIPPAGE_MAX.toInt(), "placeholderKey" to GoldSwap.PLACEHOLDER_KEY, "placeholderAccount" to GoldSwap.PLACEHOLDER_ACCOUNT,
+      )
+    }
     AsyncFunction("signDappMessage") { id: String, coin: Int, messageHex: String, request: String, account: Int? ->
       call { store.signDappMessage(id, coin, messageHex, request, account ?: 0, activity) }
     }

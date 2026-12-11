@@ -2228,6 +2228,84 @@ class WalletStore(context: Context) {
     }
   }
 
+  // PAX Gold on Solana (the rule itself is in GoldSwap.kt)
+
+  /** The owner's token account for a mint, under the mint's own token program (PAX Gold is a Token-2022 mint). */
+  fun goldSwapAccount(owner: String, mint: String): String? = runCatching {
+    val a = SolanaAddress(owner)
+    if (mint == GoldSwap.PAXG) a.token2022Address(mint) else a.defaultTokenAddress(mint)
+  }.getOrNull()?.ifEmpty { null }
+
+  /**
+   * The rule's verdict on a message, WITHOUT a screen, an unlock or any key: the same `GoldSwap.check` the signing
+   * call runs. The app uses it before Review ("would this phone sign it?") so it carries no copy of the rule;
+   * the self-test runs the shared test vectors through it. Returns JSON {ok, why?} plus what the bytes say.
+   */
+  fun goldSwapCheck(messageB64: String, request: String): String {
+    val out = JSONObject().put("ok", false)
+    try {
+      val message = Envelope.unb64(messageB64)
+      val req = JSONObject(request)
+      val c = GoldSwap.check(message, req.optString("direction"), req.optString("stable"), req.optString("balanceBefore"), ::goldSwapAccount)
+      out.put("ok", true).put("direction", if (c.buy) "buy" else "sell").put("first", c.first).put("stable", if (c.stable == GoldSwap.USDC) "USDC" else "USDT")
+        .put("user", c.user).put("amount", c.amount.toString()).put("minimum", c.minimum.toString()).put("fee", c.fee.toString()).put("level", c.level)
+    } catch (r: GoldSwap.Refused) {
+      out.put("why", r.why)
+    } catch (e: Exception) {
+      out.put("why", "unreadable")
+    }
+    return out.toString()
+  }
+
+  /**
+   * Signs ONE swap between USDC or USDT and PAX Gold with ONE unlock. `messageB64` is the v0 message the app built
+   * from Jupiter's answer, with the two placeholders where the one-time helper key and its account go.
+   * Order of work: check every byte (GoldSwap.check) → the secure screen, drawn from those bytes → the unlock →
+   * make the helper key from the system's random source → write it and its account over the placeholders →
+   * sign with this account's key and with the helper key → the helper key is destroyed. No call returns the
+   * helper key before signing, and its secret never leaves this function.
+   * `request` JSON (advisory): {direction: "buy"|"sell", stable: "USDC"|"USDT", balanceBefore, hint}.
+   * Returns JSON {message (base64, final), userSignature, helperSignature, helperKey} (base58).
+   */
+  fun signGoldSwapSolana(id: String, messageB64: String, request: String, account: Int, activity: FragmentActivity?): String = synchronized(lock) {
+    fun bad(why: String) = WalletException("INVALID", "gold swap refused: $why")
+    val message = runCatching { Envelope.unb64(messageB64) }.getOrNull() ?: throw bad("unreadable")
+    val req = runCatching { JSONObject(request) }.getOrNull() ?: throw bad("unreadable")
+    if (GoldSwap.entriesHashNow() != GoldSwap.ENTRIES_HASH) throw bad("the compiled address list is damaged")
+    val checked = try {
+      GoldSwap.check(message, req.optString("direction"), req.optString("stable"), req.optString("balanceBefore"), ::goldSwapAccount)
+    } catch (r: GoldSwap.Refused) {
+      throw bad(r.why)
+    }
+    // For this account: first against the public address stored with the wallet (no secret needed), so a message
+    // for another wallet is refused before any screen; then again against the key itself, after the unlock.
+    if (load(id).optJSONObject("addresses")?.optJSONObject(account.toString())?.optString("501") != checked.user) throw bad("not this account")
+    val hint = req.optString("hint").ifEmpty { null }
+    val colour = runCatching { SendSummary.BUTTON_COLOURS[JSONObject(hint ?: "{}").optString("color")] }.getOrNull()
+    for (screen in GoldSwap.screens(checked, sendHint(hint).first, colour)) {
+      if (!SecureSendScreen.confirm(activity, screen)) throw WalletException("INVALID", "send cancelled")
+    }
+    withSecret(id, activity, if (checked.buy) "Confirm buying gold" else "Confirm selling gold") { r ->
+      val key = privateKey(r, CoinType.SOLANA, account)
+      if (CoinType.SOLANA.deriveAddress(key) != checked.user) throw bad("not this account")
+      // The one-time helper key: random, used for these two signatures only; its bytes are never copied out.
+      val helper = PrivateKey()
+      val helperKey = helper.getPublicKeyEd25519().data()
+      val helperAddress = Base58.encodeNoCheck(helperKey)
+      if (helperKey.size != 32 || helperAddress == checked.user || helperAddress == checked.feePayer || helperAddress == GoldSwap.FEE_WALLET) throw bad("helper account")
+      val helperAccount = goldSwapAccount(helperAddress, checked.payMint)?.let { Base58.decodeNoCheck(it) } ?: throw bad("helper account")
+      if (helperAccount.size != 32) throw bad("helper account")
+      val signed = message.copyOf()
+      helperKey.copyInto(signed, checked.keyOffset)
+      helperAccount.copyInto(signed, checked.accountOffset)
+      val userSignature = key.sign(signed, Curve.ED25519) ?: throw WalletException("CRYPTO", "signing failed")
+      val helperSignature = helper.sign(signed, Curve.ED25519) ?: throw WalletException("CRYPTO", "signing failed")
+      if (userSignature.size != 64 || helperSignature.size != 64) throw WalletException("CRYPTO", "signing failed")
+      JSONObject().put("message", Envelope.b64(signed)).put("userSignature", Base58.encodeNoCheck(userSignature))
+        .put("helperSignature", Base58.encodeNoCheck(helperSignature)).put("helperKey", helperAddress).toString()
+    }
+  }
+
   /** Byte-for-byte twin of server/src/gasless/solana/message.ts (legacy message, fixed account order). */
   private fun gaslessSolanaMessage(
     feePayer: String, user: String, mint: String, decimals: Int, userAta: String, destination: String, recipientOwner: String?,

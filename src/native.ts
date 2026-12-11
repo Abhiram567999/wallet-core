@@ -138,6 +138,16 @@ export interface NativeWalletCore {
    */
   signGaslessSolana?(id: string, message: string, request: string, account?: number): Promise<string>;
   /**
+   * PAX Gold on Solana: ONE swap between USDC or USDT and PAX Gold, with ONE Face ID. Native code checks every byte
+   * of `message` (base64, v0, with the two placeholders) against its compiled rule, shows its own screen, then writes
+   * a one-time helper key over the placeholders and signs. Returns JSON {message, userSignature, helperSignature, helperKey}.
+   */
+  signGoldSwapSolana?(id: string, message: string, request: string, account?: number): Promise<string>;
+  /** The same rule's verdict on a message, with no screen, no Face ID and no key. Returns JSON {ok, why?, …}. */
+  goldSwapCheck?(message: string, request: string): string;
+  /** The compiled gold rule: table address and hash, limits, the price when the app was built. */
+  goldSwapRule?(): GoldSwapRule;
+  /**
    * Cosmos-family send or THORChain deposit (Protobuf mode, built by cosmosSendInput /
    * thorchainDepositInput without any key). Native code checks every message is from this
    * wallet, adds its public key and signs. Returns the Cosmos SigningOutput (base64).
@@ -459,6 +469,74 @@ export interface GaslessSolanaRequest {
   createFeeAccount: boolean;
   computeUnitLimit: string;
   computeUnitPrice: string;
+}
+
+export interface GoldSwapRule {
+  version: number;
+  /** Foxsafe's frozen address lookup table on Solana. */
+  table: string;
+  /** sha256 of the table's 31 compiled entries, as written in the source, and as computed on this phone right now. */
+  tableHash: string;
+  tableHashNow: string;
+  /** Dollars per ounce. */
+  builtPrice: number;
+  hardCeiling: number;
+  /** Smallest units (6 decimals): the most stablecoin in one buy, the most gold in one sale. */
+  buyMax: string;
+  saleMax: string;
+  /** Basis points. */
+  slippageMax: number;
+  /** Base58: where the app puts the helper key and its account; native writes the real ones after Face ID. */
+  placeholderKey: string;
+  placeholderAccount: string;
+}
+
+export interface GoldSwapRequest {
+  /** JSON {lang, color} for the secure screen. */
+  hint?: string;
+  direction: 'buy' | 'sell';
+  stable: 'USDC' | 'USDT';
+  /** The receive account's balance before the swap, smallest units. Not used when the message creates that account. */
+  balanceBefore: string;
+}
+
+export type GoldSwapVerdict =
+  | { ok: true; direction: 'buy' | 'sell'; first: boolean; stable: 'USDC' | 'USDT'; user: string; amount: string; minimum: string; fee: string; level: 0 | 1 | 2 }
+  | { ok: false; why: string };
+
+export interface GoldSwapSigned {
+  /** Base64: the message that was signed (the placeholders replaced). Send THIS one. */
+  message: string;
+  userSignature: string;
+  helperSignature: string;
+  helperKey: string;
+}
+
+/** True when this build carries the PAX Gold rule (a store build; an app update can't add it). */
+export const canSignGoldSwapSolana = () =>
+  typeof native?.signGoldSwapSolana === 'function' && typeof native?.goldSwapCheck === 'function' && typeof native?.goldSwapRule === 'function';
+
+export function goldSwapRule(): GoldSwapRule | null {
+  try {
+    return native?.goldSwapRule?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Would this phone sign it? The phone's own rule, not a copy: no screen, no Face ID, no key. */
+export function goldSwapCheck(messageBase64: string, request: GoldSwapRequest): GoldSwapVerdict {
+  if (!native?.goldSwapCheck) return { ok: false, why: 'this app build cannot swap PAX Gold yet' };
+  try {
+    return JSON.parse(native.goldSwapCheck(messageBase64, JSON.stringify(request))) as GoldSwapVerdict;
+  } catch {
+    return { ok: false, why: 'unreadable' };
+  }
+}
+
+export async function signGoldSwapSolana(id: string, messageBase64: string, request: GoldSwapRequest, account?: number): Promise<GoldSwapSigned> {
+  if (!native?.signGoldSwapSolana) throw new Error('UNAVAILABLE: this app build cannot swap PAX Gold yet');
+  return JSON.parse(await native.signGoldSwapSolana(id, messageBase64, JSON.stringify(request), account)) as GoldSwapSigned;
 }
 
 export const canSignGaslessSolana = () => typeof native?.signGaslessSolana === 'function';

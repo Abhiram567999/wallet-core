@@ -8,7 +8,7 @@ import { agentProofText } from './agentProof.ts';
 import { XMTP_IDENTITY_REFUSED } from './xmtpIdentityTexts.ts';
 import { open } from './envelope.ts';
 import { ed25519 } from '@noble/curves/ed25519.js';
-import { canBackupWithPassword, canSaveBackupFile, canSignAgentProof, signAgentProof, canSignDapp, canSignGaslessEvm, canPayEvmFeeIn, canSignTronEnergyPayments, canSignVaultRound, signVaultRound, vaultAddress, canSignGaslessSolana, canSignSafe, canSignPolymarket, polymarketBuilderCode, signPolymarket, canSignTronMultisig, signDappEvm, signDappMessage, signDappSolana, signDappTron, signDappTypedData, signGaslessEvm, signGaslessSolana, signSafe, signTronMultisig, signTransactions, WalletCore, type DappSignRequest, type GaslessEvmRequest, type GaslessSolanaRequest, type PolymarketSignRequest, type SafeSignRequest } from './native.ts';
+import { canBackupWithPassword, canSaveBackupFile, canSignAgentProof, signAgentProof, canSignDapp, canSignGaslessEvm, canPayEvmFeeIn, canSignTronEnergyPayments, canSignVaultRound, signVaultRound, vaultAddress, canSignGaslessSolana, canSignGoldSwapSolana, goldSwapCheck, goldSwapRule, signGoldSwapSolana, canSignSafe, canSignPolymarket, polymarketBuilderCode, signPolymarket, canSignTronMultisig, signDappEvm, signDappMessage, signDappSolana, signDappTron, signDappTypedData, signGaslessEvm, signGaslessSolana, signSafe, signTronMultisig, signTransactions, WalletCore, type DappSignRequest, type GaslessEvmRequest, type GaslessSolanaRequest, type GoldSwapRequest, type PolymarketSignRequest, type SafeSignRequest } from './native.ts';
 import { associatedTokenAddress, base58Decode } from './solana.ts';
 import { gaslessSolanaMessage } from './solanaGasless.ts';
 import { bitcoinOutput, evmDappInput, tronOutput, tronTransferInput } from './tx.ts';
@@ -629,6 +629,30 @@ export async function runSelfTest(v: Vectors, log: (r: CheckResult) => void = ()
     const flipped = msg.slice(); flipped[flipped.length - 1] = flipped[flipped.length - 1]! ^ 1;
     await refused(flipped, req, 'a changed byte');
     return 'signature valid; 6 tampered versions refused';
+  });
+
+  await check('PAX Gold on Solana: the compiled address list is intact; anything that is not the one swap is refused', async () => {
+    if (!canSignGoldSwapSolana()) return 'this build has no PAX Gold rule';
+    const rule = goldSwapRule();
+    expect(!!rule && rule.version === 1, `rule: ${JSON.stringify(rule)}`);
+    expect(rule!.table === 'FkUckHcvYBwbLivbCQYLmTfFkPxfmEiwqCBDwbjL9k18', `table ${rule!.table}`);
+    // The 31 entries compiled into this build hash to the value recorded when the table was frozen (5 Dec 2026).
+    expect(rule!.tableHash === '4d392da9b6b1c85dff9c4d06b96947f7d5c697113096812e61b9de40f645b5d7', `recorded hash ${rule!.tableHash}`);
+    expect(rule!.tableHashNow === rule!.tableHash, `the compiled list hashes to ${rule!.tableHashNow}`);
+    expect(rule!.hardCeiling === 8000 && rule!.buyMax === '1000000000' && rule!.saleMax === '270000' && rule!.slippageMax === 300, `limits: ${JSON.stringify(rule)}`);
+    const req: GoldSwapRequest = { direction: 'buy', stable: 'USDC', balanceBefore: '0' };
+    let refused = 0;
+    // Not a message at all; an empty v0 message; a legacy message; a v0 message with one signer and no instructions.
+    for (const m of ['', 'AA==', 'gA==', 'AQABAQ==', 'gAEAAQE=']) {
+      const v = goldSwapCheck(m, req);
+      expect(v.ok === false, `accepted ${JSON.stringify(m)}`);
+      refused++;
+    }
+    // Signing the same garbage is refused before any screen or Face ID.
+    await rejects(signGoldSwapSolana(importedId, 'gAEAAQE=', req), 'INVALID');
+    // The shared test vectors (accept and refuse, one outcome each) are run through goldSwapCheck by the app's
+    // own test and here once they are in this repo.
+    return `table intact, ${refused} non-swaps refused`;
   });
 
   await check('Phantom import: many accounts at once, Solana path, base58 key', async () => {
