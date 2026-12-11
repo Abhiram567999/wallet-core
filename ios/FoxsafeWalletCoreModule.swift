@@ -239,7 +239,9 @@ public class FoxsafeWalletCoreModule: Module {
     Function("goldSwapRule") { () -> [String: Any] in
       ["version": 1, "table": GoldSwap.foxTable, "tableHash": GoldSwap.entriesHash, "tableHashNow": GoldSwap.entriesHashNow(),
        "builtPrice": Int(GoldSwap.builtPrice), "hardCeiling": Int(GoldSwap.hardCeiling), "buyMax": String(GoldSwap.labsBuyMax), "saleMax": String(GoldSwap.saleMax),
-       "slippageMax": Int(GoldSwap.slippageMax), "placeholderKey": GoldSwap.placeholderKey, "placeholderAccount": GoldSwap.placeholderAccount]
+       "slippageMax": Int(GoldSwap.slippageMax), "placeholderKey": GoldSwap.placeholderKey, "placeholderAccount": GoldSwap.placeholderAccount,
+       // This phone's own derivation of two token accounts of Foxsafe's fee wallet (classic Token, Token-2022), for the self-test.
+       "derivedClassic": WalletStore.goldSwapAccount(GoldSwap.feeWallet, GoldSwap.usdc) ?? "", "derivedToken2022": WalletStore.goldSwapAccount(GoldSwap.feeWallet, GoldSwap.paxg) ?? ""]
     }
     AsyncFunction("signMessage") { (id: String, coin: Int, message: String, account: Int?) in
       try run { try self.store.signMessage(id: id, coin: try u32(coin), message: message, typed: false, account: try idx(account)) }

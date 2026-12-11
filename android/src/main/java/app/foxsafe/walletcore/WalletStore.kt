@@ -2272,6 +2272,8 @@ class WalletStore(context: Context) {
     val message = runCatching { Envelope.unb64(messageB64) }.getOrNull() ?: throw bad("unreadable")
     val req = runCatching { JSONObject(request) }.getOrNull() ?: throw bad("unreadable")
     if (GoldSwap.entriesHashNow() != GoldSwap.ENTRIES_HASH) throw bad("the compiled address list is damaged")
+    // The library's account derivation must give the known account (entry 5) before anything is derived with it.
+    if (goldSwapAccount(GoldSwap.FEE_WALLET, GoldSwap.USDC) != GoldSwap.ENTRIES[5]) throw bad("token accounts can't be derived on this phone")
     val checked = try {
       GoldSwap.check(message, req.optString("direction"), req.optString("stable"), req.optString("balanceBefore"), ::goldSwapAccount)
     } catch (r: GoldSwap.Refused) {
@@ -2279,7 +2281,9 @@ class WalletStore(context: Context) {
     }
     // For this account: first against the public address stored with the wallet (no secret needed), so a message
     // for another wallet is refused before any screen; then again against the key itself, after the unlock.
-    if (load(id).optJSONObject("addresses")?.optJSONObject(account.toString())?.optString("501") != checked.user) throw bad("not this account")
+    // (Accounts whose Solana address is not stored are decided by the key alone, below.)
+    val stored = load(id).optJSONObject("addresses")?.optJSONObject(account.toString())?.optString("501")?.ifEmpty { null }
+    if (stored != null && stored != checked.user) throw bad("not this account")
     val hint = req.optString("hint").ifEmpty { null }
     val colour = runCatching { SendSummary.BUTTON_COLOURS[JSONObject(hint ?: "{}").optString("color")] }.getOrNull()
     for (screen in GoldSwap.screens(checked, sendHint(hint).first, colour)) {

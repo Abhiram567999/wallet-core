@@ -489,6 +489,9 @@ export interface GoldSwapRule {
   /** Base58: where the app puts the helper key and its account; native writes the real ones after Face ID. */
   placeholderKey: string;
   placeholderAccount: string;
+  /** Self-test: this phone's derivation of the fee wallet's USDC account (classic Token) and PAX Gold account (Token-2022). */
+  derivedClassic: string;
+  derivedToken2022: string;
 }
 
 export interface GoldSwapRequest {

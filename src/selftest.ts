@@ -640,6 +640,10 @@ export async function runSelfTest(v: Vectors, log: (r: CheckResult) => void = ()
     expect(rule!.tableHash === '4d392da9b6b1c85dff9c4d06b96947f7d5c697113096812e61b9de40f645b5d7', `recorded hash ${rule!.tableHash}`);
     expect(rule!.tableHashNow === rule!.tableHash, `the compiled list hashes to ${rule!.tableHashNow}`);
     expect(rule!.hardCeiling === 8000 && rule!.buyMax === '1000000000' && rule!.saleMax === '270000' && rule!.slippageMax === 300, `limits: ${JSON.stringify(rule)}`);
+    // Token accounts as this phone's library derives them: a classic one and a Token-2022 one (PAX Gold), against
+    // values derived independently. A wrong derivation would refuse every swap.
+    expect(rule!.derivedClassic === 'CWW2RYE8JpimbviVsHRjZwMDtYxP2814AhJFaTUjj6B3', `classic token account: ${rule!.derivedClassic}`);
+    expect(rule!.derivedToken2022 === 'Db9xugGu7E6ju4wYVoE8EYcp3BQaaGt1qchQiY7J4Cnq', `Token-2022 account: ${rule!.derivedToken2022}`);
     const req: GoldSwapRequest = { direction: 'buy', stable: 'USDC', balanceBefore: '0' };
     let refused = 0;
     // Not a message at all; an empty v0 message; a legacy message; a v0 message with one signer and no instructions.

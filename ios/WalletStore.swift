@@ -2225,13 +2225,16 @@ final class WalletStore {
     let str = { (k: String) in req[k] as? String ?? "" }
     let ata = Self.goldSwapAccount
     guard GoldSwap.entriesHashNow() == GoldSwap.entriesHash else { throw bad("the compiled address list is damaged") }
+    // The library's account derivation must give the known account (entry 5) before anything is derived with it.
+    guard ata(GoldSwap.feeWallet, GoldSwap.usdc) == GoldSwap.entries[5] else { throw bad("token accounts can't be derived on this phone") }
     let checked: GoldSwap.Checked
     do {
       checked = try GoldSwap.check([UInt8](message), direction: str("direction"), stable: str("stable"), balanceBefore: str("balanceBefore"), ata: ata)
     } catch let r as GoldSwap.Refused { throw bad(r.why) }
     // For this account: first against the public address stored with the wallet (no secret needed), so a message
     // for another wallet is refused before any screen; then again against the key itself, after Face ID.
-    guard try load(id).addresses[String(account)]?["501"] == checked.user else { throw bad("not this account") }
+    // (Accounts whose Solana address is not stored are decided by the key alone, below.)
+    if let stored = try load(id).addresses[String(account)]?["501"], stored != checked.user { throw bad("not this account") }
     for var screen in GoldSwap.screens(checked, lang: Self.sendHint(str("hint")).lang) {
       screen.markHex = Self.sendHintColour(str("hint"))
       guard try SecureSendScreen.confirm(screen) else { throw WalletError.invalid("send cancelled") }
