@@ -707,3 +707,7 @@ The Swift and Kotlin code mirrors it and the on-device self-test runs the same c
 Not shown on purpose: the contact's name (app data) and the value in money (server prices).
 `canConfirmSends()` tells the app the build has this screen; older builds keep the tick and
 slide on Review.
+
+The slider's look (14 Dec 2026, for the next store build): while it waits, a soft lighter band crosses
+"Slide to send", and the handle's arrow turns into a tick over the last stretch. Drawing only, inside
+the slider's own frame; how a slide is decided is unchanged and pinned by `test/secureSlider.test.ts`.

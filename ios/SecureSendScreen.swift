@@ -208,6 +208,9 @@ struct SecureSendView: View {
 /// Looks and moves like the app's own SlideToConfirm (src/ui/SlideToConfirm.tsx): a clear Liquid Glass
 /// track, a handle of glass tinted with the button colour, and the trail behind the handle filling with
 /// that colour as it moves while the label fades (founder, 16 Nov 2026: "same as before").
+/// The look (founder, 14 Dec 2026; security N1 to N7): while it waits, a soft lighter band crosses the words; over
+/// the last stretch the handle's arrow turns into a tick. Both are drawing only. They read the handle's place or a
+/// clock and change nothing the gesture, `fired` or `onSlide` use.
 struct SlideToSend: View {
   let label: String
   let enabled: Bool
@@ -248,12 +251,17 @@ struct SlideToSend: View {
           .foregroundColor(Color(.secondaryLabel))
           .lineLimit(1)
           .frame(maxWidth: .infinity) // centred on the whole bar (founder, 16 Nov 2026)
+          // The shine: only while the slide can happen (never while disabled, never after it fired).
+          .overlay(SlideShine(label: label, on: enabled && !fired))
           .opacity(max(0, 1 - p / 0.55))
           .offset(x: 24 * p)
           .allowsHitTesting(false)
         // Handle: a rounded square of tinted Liquid Glass.
         GlassShape(radius: knobRadius, tint: accent, fallback: accent)
-          .overlay(Image(systemName: direction == .rightToLeft ? "arrow.left" : "arrow.right").font(.system(size: 20, weight: .semibold)).foregroundColor(Color(.systemBackground)))
+          // Arrow, turning into a tick between the "far enough" point (the gesture's own doneAt) and the end.
+          // Same ink as the arrow: it shows where the handle is, not that anything was sent.
+          .overlay(Image(systemName: direction == .rightToLeft ? "arrow.left" : "arrow.right").font(.system(size: 20, weight: .semibold)).foregroundColor(Color(.systemBackground)).opacity(1 - Self.tickShare(p, doneAt)))
+          .overlay(Image(systemName: "checkmark").font(.system(size: 20, weight: .semibold)).foregroundColor(Color(.systemBackground)).opacity(Self.tickShare(p, doneAt)))
           .frame(width: knob, height: knob)
           .scaleEffect(held ? 1.06 : 1)
           .offset(x: pad + offset)
@@ -294,6 +302,63 @@ struct SlideToSend: View {
     .accessibilityLabel(label)
     .accessibilityAddTraits(.isButton)
     .accessibilityAction { if enabled && !fired { fired = true; onSlide() } }
+  }
+
+  /// How much of the tick shows for a handle at `p` (0 to 1 along the track): none up to `doneAt`, all at the end.
+  static func tickShare(_ p: CGFloat, _ doneAt: CGFloat) -> CGFloat {
+    min(max((p - doneAt) / max(0.0001, 1 - doneAt), 0), 1)
+  }
+}
+
+/// The soft band that crosses "Slide to send" about every 2.5 seconds: the same words in the full ink colour, seen
+/// through a narrow window with soft edges that travels along the line. Drawing only: no touches, hidden from
+/// VoiceOver, clipped to the label's own frame. It rests with Reduce Motion on and while the slider can't be used,
+/// and it stops when the screen goes away.
+private struct SlideShine: View {
+  let label: String
+  let on: Bool
+  @State private var phase: CGFloat = 0
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.layoutDirection) private var direction
+
+  var body: some View {
+    if on && !reduceMotion {
+      Text(label)
+        .font(.system(size: 17, weight: .semibold))
+        .foregroundColor(Color(.label))
+        .lineLimit(1)
+        .frame(maxWidth: .infinity)
+        .mask(
+          SlideShineBand(phase: phase, rightToLeft: direction == .rightToLeft)
+            .fill(LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing))
+        )
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear {
+          phase = 0
+          withAnimation(.linear(duration: 2.5).repeatForever(autoreverses: false)) { phase = 1 }
+        }
+        .onDisappear { phase = 0 }
+    }
+  }
+}
+
+/// The window's place for a moment in the 2.5 s cycle: it crosses during the first 1.1 s and then rests off the end.
+private struct SlideShineBand: Shape {
+  var phase: CGFloat
+  let rightToLeft: Bool
+  var animatableData: CGFloat {
+    get { phase }
+    set { phase = newValue }
+  }
+
+  func path(in rect: CGRect) -> Path {
+    let band: CGFloat = 70
+    let cross = min(phase / 0.44, 1)
+    let lead = -band + (rect.width + band) * cross
+    let x = rightToLeft ? rect.width - lead - band : lead
+    return Path(CGRect(x: rect.minX + x, y: rect.minY, width: band, height: rect.height))
   }
 }
 

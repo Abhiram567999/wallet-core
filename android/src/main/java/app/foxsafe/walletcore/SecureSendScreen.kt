@@ -202,6 +202,9 @@ object SecureSendScreen {
    * Looks and moves like the app's own SlideToConfirm on Android (src/ui/SlideToConfirm.tsx): a soft
    * track, a handle in the button colour, and the trail behind the handle filling with that colour as it
    * moves while the label fades (founder, 16 Nov 2026: "same as before").
+   * The look (founder, 14 Dec 2026; security N1 to N7): while it waits, a soft lighter band crosses the words; over
+   * the last stretch the handle's arrow turns into a tick. Both are drawn in onDraw from the handle's place or the
+   * clock. They keep no state and change nothing the touch handling, `done` or `onSlide` use.
    */
   @SuppressLint("ViewConstructor")
   private class SlideView(
@@ -221,6 +224,9 @@ object SecureSendScreen {
     private val trackRadius = dp(c, 20f)
     private val knobRadius = trackRadius - pad
     private val tracker = android.view.VelocityTracker.obtain()
+    // For drawing only. The same share of the track the touch handling below calls "far enough" (its 0.8f).
+    private val doneAt = 0.8f
+    private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     init {
       contentDescription = label
@@ -274,11 +280,51 @@ object SecureSendScreen {
       paint.color = labelColor; paint.alpha = (255 * labelAlpha).toInt()
       paint.textSize = dp(context, 17f); paint.textAlign = Paint.Align.CENTER; paint.typeface = Typeface.DEFAULT_BOLD
       val cx = w / 2f // centred on the whole bar (founder, 16 Nov 2026)
-      canvas.drawText(label, cx + 24f * p * dir, h / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
+      val labelX = cx + 24f * p * dir
+      val labelY = h / 2f - (paint.descent() + paint.ascent()) / 2f
+      canvas.drawText(label, labelX, labelY, paint)
       paint.alpha = 255
+      // The shine: the same words in full ink, seen through a soft band that crosses about every 2.5 s. Only while
+      // the slide can happen (never while disabled or after it is done), never with animations switched off
+      // (Remove animations), and only while this view is being drawn. Clipped to the track.
+      if (enabledToSend && !done && labelAlpha > 0f && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+        val t = (android.os.SystemClock.uptimeMillis() % SHINE_CYCLE_MS).toFloat() / SHINE_CYCLE_MS
+        val cross = shineCross(t)
+        if (cross < 1f) {
+          val band = dp(context, 70f)
+          val lead = -band + (w + band) * cross
+          val bx = if (rtl) w - lead - band else lead
+          val ink = if (Color.luminance(arrowColor) > 0.5f) Color.BLACK else Color.WHITE
+          shinePaint.textSize = paint.textSize; shinePaint.textAlign = Paint.Align.CENTER; shinePaint.typeface = Typeface.DEFAULT_BOLD
+          shinePaint.shader = android.graphics.LinearGradient(bx, 0f, bx + band, 0f, intArrayOf(Color.TRANSPARENT, ink, Color.TRANSPARENT), null, android.graphics.Shader.TileMode.CLAMP)
+          shinePaint.alpha = (255 * labelAlpha).toInt()
+          canvas.save()
+          canvas.clipRect(bx.coerceAtLeast(0f), 0f, (bx + band).coerceAtMost(w), h)
+          canvas.drawText(label, labelX, labelY, shinePaint)
+          canvas.restore()
+        }
+        postInvalidateOnAnimation()
+      }
+      // Arrow, turning into a tick between "far enough" and the end. Same colour as the arrow: it shows where the
+      // handle is, not that anything was sent.
+      val tick = tickShare(p, doneAt)
       paint.color = arrowColor; paint.textSize = dp(context, 22f)
       val kc = x + k / 2f
-      canvas.drawText(if (rtl) "←" else "→", if (rtl) w - kc else kc, h / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
+      val iconX = if (rtl) w - kc else kc
+      val iconY = h / 2f - (paint.descent() + paint.ascent()) / 2f
+      paint.alpha = (255 * (1f - tick)).toInt()
+      canvas.drawText(if (rtl) "←" else "→", iconX, iconY, paint)
+      paint.alpha = (255 * tick).toInt()
+      canvas.drawText("✓", iconX, iconY, paint)
+      paint.alpha = 255
+    }
+
+    private companion object {
+      const val SHINE_CYCLE_MS = 2500L
+      /** Where the band is in its cycle: it crosses during the first 1.1 s (0 to 1), then rests (1). */
+      fun shineCross(t: Float) = (t / 0.44f).coerceIn(0f, 1f)
+      /** How much of the tick shows for a handle at `p` along the track: none up to `doneAt`, all at the end. */
+      fun tickShare(p: Float, doneAt: Float) = ((p - doneAt) / (1f - doneAt).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
     }
 
     @SuppressLint("ClickableViewAccessibility")
