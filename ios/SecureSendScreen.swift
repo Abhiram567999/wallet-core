@@ -368,3 +368,27 @@ private struct SlideShineBand: GeometryEffect {
     return ProjectionTransform(CGAffineTransform(translationX: x, y: 0))
   }
 }
+
+/// Liquid Glass on iOS 26 and later (tinted, like the app's Glass); an opaque fill before that.
+private struct GlassShape: View {
+  let radius: CGFloat
+  let tint: Color
+  let fallback: Color
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    if #available(iOS 26.0, *) {
+      Color.clear.glassEffect(.regular.tint(tint), in: shape)
+    } else {
+      shape.fill(fallback)
+    }
+  }
+}
+
+extension Color {
+  /// "#RRGGBB" only.
+  init?(hex: String) {
+    guard hex.count == 7, hex.hasPrefix("#"), let v = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+    self.init(red: Double((v >> 16) & 0xff) / 255, green: Double((v >> 8) & 0xff) / 255, blue: Double(v & 0xff) / 255)
+  }
+}

@@ -54,6 +54,11 @@ test('the shine shows only while the slide can happen, takes no touches and is h
   assert.ok(draw.includes('postInvalidateDelayed(SHINE_CYCLE_MS - at)'));
 });
 
+test('the iPhone file still ends with its glass shape and colour helpers (an edit once cut them off)', () => {
+  assert.ok(swift.includes('GlassShape: View') || swift.includes('struct GlassShape'));
+  assert.ok(swift.includes('init(hex:') || swift.includes('init?(hex:'));
+});
+
 test('the tick is drawn from the handle\'s place and the gesture\'s own doneAt, in the arrow\'s colour', () => {
   assert.ok(swift.includes('.overlay(Image(systemName: "checkmark").font(.system(size: 20, weight: .semibold)).foregroundColor(Color(.systemBackground)).opacity(Self.tickShare(p, doneAt)))'));
   assert.ok(kotlin.includes('val tick = tickShare(p, doneAt)'));
