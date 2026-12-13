@@ -41,7 +41,7 @@ test('Android: the touch handling and the TalkBack click are byte for byte as be
 test('the shine shows only while the slide can happen, takes no touches and is hidden from screen readers', () => {
   // iPhone
   assert.ok(swift.includes('.overlay(SlideShine(label: label, on: enabled && !fired))'));
-  const shine = between(swift, 'private struct SlideShine: View {', 'private struct SlideShineBand: Shape {');
+  const shine = between(swift, 'private struct SlideShine: View {', 'private struct SlideShineBand: GeometryEffect {');
   assert.ok(shine.includes('if on && !reduceMotion {'));
   assert.ok(shine.includes('.allowsHitTesting(false)') && shine.includes('.accessibilityHidden(true)') && shine.includes('.clipped()'));
   assert.ok(!/onSlide|fired\s*=|DragGesture|offset\s*=/.test(shine));
@@ -50,6 +50,8 @@ test('the shine shows only while the slide can happen, takes no touches and is h
   assert.ok(draw.includes('if (enabledToSend && !done && labelAlpha > 0f && android.animation.ValueAnimator.areAnimatorsEnabled()) {'));
   assert.ok(draw.includes('canvas.clipRect(bx.coerceAtLeast(0f), 0f, (bx + band).coerceAtMost(w), h)'));
   assert.ok(!/onSlide|done\s*=|offset\s*=|enabledToSend\s*=/.test(draw));
+  // While the band rests it does not redraw every frame: it wakes when the next cycle starts.
+  assert.ok(draw.includes('postInvalidateDelayed(SHINE_CYCLE_MS - at)'));
 });
 
 test('the tick is drawn from the handle\'s place and the gesture\'s own doneAt, in the arrow\'s colour', () => {

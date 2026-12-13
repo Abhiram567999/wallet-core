@@ -329,8 +329,14 @@ private struct SlideShine: View {
         .lineLimit(1)
         .frame(maxWidth: .infinity)
         .mask(
-          SlideShineBand(phase: phase, rightToLeft: direction == .rightToLeft)
-            .fill(LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing))
+          // A 70 pt window, soft at both edges, moved along the line. Laid out left-to-right on purpose: its place
+          // is worked out by hand for both directions in SlideShineBand.
+          GeometryReader { geo in
+            LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing)
+              .frame(width: SlideShineBand.width)
+              .modifier(SlideShineBand(phase: phase, room: geo.size.width, rightToLeft: direction == .rightToLeft))
+          }
+          .environment(\.layoutDirection, .leftToRight)
         )
         .clipped()
         .allowsHitTesting(false)
@@ -345,43 +351,20 @@ private struct SlideShine: View {
 }
 
 /// The window's place for a moment in the 2.5 s cycle: it crosses during the first 1.1 s and then rests off the end.
-private struct SlideShineBand: Shape {
+private struct SlideShineBand: GeometryEffect {
+  static let width: CGFloat = 70
   var phase: CGFloat
+  let room: CGFloat
   let rightToLeft: Bool
   var animatableData: CGFloat {
     get { phase }
     set { phase = newValue }
   }
 
-  func path(in rect: CGRect) -> Path {
-    let band: CGFloat = 70
+  func effectValue(size: CGSize) -> ProjectionTransform {
     let cross = min(phase / 0.44, 1)
-    let lead = -band + (rect.width + band) * cross
-    let x = rightToLeft ? rect.width - lead - band : lead
-    return Path(CGRect(x: rect.minX + x, y: rect.minY, width: band, height: rect.height))
-  }
-}
-
-/// Liquid Glass on iOS 26 and later (tinted, like the app's Glass); an opaque fill before that.
-private struct GlassShape: View {
-  let radius: CGFloat
-  let tint: Color
-  let fallback: Color
-
-  var body: some View {
-    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-    if #available(iOS 26.0, *) {
-      Color.clear.glassEffect(.regular.tint(tint), in: shape)
-    } else {
-      shape.fill(fallback)
-    }
-  }
-}
-
-extension Color {
-  /// "#RRGGBB" only.
-  init?(hex: String) {
-    guard hex.count == 7, hex.hasPrefix("#"), let v = UInt32(hex.dropFirst(), radix: 16) else { return nil }
-    self.init(red: Double((v >> 16) & 0xff) / 255, green: Double((v >> 8) & 0xff) / 255, blue: Double(v & 0xff) / 255)
+    let lead = -Self.width + (room + Self.width) * cross
+    let x = rightToLeft ? room - lead - Self.width : lead
+    return ProjectionTransform(CGAffineTransform(translationX: x, y: 0))
   }
 }

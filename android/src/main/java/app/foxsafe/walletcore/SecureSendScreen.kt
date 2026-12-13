@@ -288,7 +288,8 @@ object SecureSendScreen {
       // the slide can happen (never while disabled or after it is done), never with animations switched off
       // (Remove animations), and only while this view is being drawn. Clipped to the track.
       if (enabledToSend && !done && labelAlpha > 0f && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-        val t = (android.os.SystemClock.uptimeMillis() % SHINE_CYCLE_MS).toFloat() / SHINE_CYCLE_MS
+        val at = android.os.SystemClock.uptimeMillis() % SHINE_CYCLE_MS
+        val t = at.toFloat() / SHINE_CYCLE_MS
         val cross = shineCross(t)
         if (cross < 1f) {
           val band = dp(context, 70f)
@@ -302,8 +303,11 @@ object SecureSendScreen {
           canvas.clipRect(bx.coerceAtLeast(0f), 0f, (bx + band).coerceAtMost(w), h)
           canvas.drawText(label, labelX, labelY, shinePaint)
           canvas.restore()
+          postInvalidateOnAnimation()
+        } else {
+          // The band is resting: nothing to draw until the next cycle starts, so wake up then, not every frame.
+          postInvalidateDelayed(SHINE_CYCLE_MS - at)
         }
-        postInvalidateOnAnimation()
       }
       // Arrow, turning into a tick between "far enough" and the end. Same colour as the arrow: it shows where the
       // handle is, not that anything was sent.
